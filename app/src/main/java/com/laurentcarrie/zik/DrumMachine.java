@@ -134,7 +134,7 @@ final class DrumMachine {
 
     /** Renders the loop in the background, then plays it. Calling it again restarts at the new tempo / style. */
     void start(int bpm, int style) {
-        start(bpm, style, null, 0, BARS - 1, 0, false, true);
+        start(bpm, style, null, null, 0, BARS - 1, 0, false, true);
     }
 
     /**
@@ -144,7 +144,7 @@ final class DrumMachine {
      * loop is set, else it plays once and finished() becomes true. offsetBars is where in the range it
      * starts; -1 starts on the count-in bar (needs countIn).
      */
-    void start(int bpm, int style, String[] chords, int from, int to, int offsetBars, boolean countIn, boolean loop) {
+    void start(int bpm, int style, String[] chords, String[] sections, int from, int to, int offsetBars, boolean countIn, boolean loop) {
         this.bpm = bpm;
         this.style = style;
         stopTrack();
@@ -156,7 +156,7 @@ final class DrumMachine {
         final int bars = last - first + 1;
         new Thread(() -> {
             ensureSamples();
-            short[][] pcm = render(bpm, style, first, bars, songChords, songChords == null ? null : kit(chordInstrument), countIn);
+            short[][] pcm = render(bpm, style, first, bars, songChords, sections, songChords == null ? null : kit(chordInstrument), countIn);
             main.post(() -> {
                 if (gen != generation || !playing) return;
                 int rangeLen = pcm[0].length - (countIn ? barFramesOf(bpm) : 0);
@@ -322,8 +322,8 @@ final class DrumMachine {
         for (int i = n.size() - 1; i >= 0; i--) if (n.get(i)[0] >= pos) n.remove(i);
     }
 
-    /** `bars` bars of 4/4 at the given tempo and style, a crash on the first beat, a fill in the last bar of every 4, and the chords of each bar when given. */
-    private short[][] render(int bpm, int style, int first, int bars, String[] chords, short[][] kit, boolean countIn) {
+    /** `bars` bars of 4/4 at the given tempo and style, a crash on the first beat, a fill at the end of every 4th bar, and the chords of each bar when given. */
+    private short[][] render(int bpm, int style, int first, int bars, String[] chords, String[] sections, short[][] kit, boolean countIn) {
         int barFrames = barFramesOf(bpm);
         int total = barFrames * bars;
         int songBars = chords == null ? BARS : chords.length;
@@ -331,9 +331,12 @@ final class DrumMachine {
         float[] chordMix = chords == null ? null : new float[total];
         long t0 = System.nanoTime();
         java.util.Map<String, float[]> notesCache = new java.util.HashMap<>(); // the same notes come back bar after bar
+        int phase = 0; // bar of the 4 bar pattern
         for (int k = 0; k < bars; k++) {
             int bar = first + k; // bar of the song
-            boolean last = bar % 4 == 3 || bar == songBars - 1 || k == bars - 1; // a fill ends each phrase, and the range
+            // the 4 bar pattern starts again at the first bar of the range and at each new section (title of the bar changes)
+            if (k == 0 || (sections != null && bar < sections.length && !sections[bar].equals(sections[bar - 1]))) phase = 0;
+            boolean last = phase++ % 4 == 3 || bar == songBars - 1 || k == bars - 1; // a fill ends every 4th bar counted from the start of the range or of the section (the count-in bar is not counted), and the range
             List<int[]> notes = pattern(style, last);
             int steps = style == 2 ? 12 : 16;
             if (k == 0) notes.add(new int[]{0, CRASH, 110});

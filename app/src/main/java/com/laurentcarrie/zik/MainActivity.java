@@ -560,7 +560,7 @@ public class MainActivity extends Activity {
     private void startDrums(int style, int offsetBars, boolean countInFirst) {
         boolean song = cells != null && cells.count > 1;
         int from = Math.min(drumFirstBar, drumToBar) - 1, to = Math.max(drumFirstBar, drumToBar) - 1;
-        drums.start(drumBpm, style, song ? cells.chords : null, from, to, song && countInFirst ? -1 : offsetBars, song, loopOn);
+        drums.start(drumBpm, style, song ? cells.chords : null, song ? cells.section : null, from, to, song && countInFirst ? -1 : offsetBars, song, loopOn);
     }
 
     /** Where the drums are in the range, in bars (0-based), for a restart at another tempo or instrument. */
@@ -652,7 +652,11 @@ public class MainActivity extends Activity {
         if (cells == null || cells.count < 2) return;
         int[] pos = drums.position(); // {bar of the range (-1 in the count-in), beat}
         if (pos == null) return;
-        int bar = Math.min(drumFirstBar, drumToBar) + Math.max(0, pos[0]);
+        if (pos[0] < 0) { // the count-in bar (sticks only) is not a bar of the song: nothing is marked
+            if (highlight != 0) { highlight = 0; drumCaption.setText(""); if (renderer != null) showPage(); }
+            return;
+        }
+        int bar = Math.min(drumFirstBar, drumToBar) + pos[0];
         if (bar >= 1 && bar <= cells.count && bar != highlight) selectBar(bar);
     }
 
