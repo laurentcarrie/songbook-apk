@@ -67,6 +67,11 @@ public class MainActivity extends Activity {
         }
     };
     private Button resetButton;
+    /** Hides / shows the header: the title and the author (action bar) and the mp3 buttons. */
+    private Button headerButton;
+    private boolean headerHidden;
+    /** In the first page of the chart: where the banner of the title and the author is cut (top of the BPM box), and where it ends. */
+    private static final float HEADER_CUT_PT = 85f, HEADER_END_PT = 113f;
     private TextView drumBpmLabel;
     private BeatIndicator beatView;
     private boolean paused;
@@ -125,6 +130,24 @@ public class MainActivity extends Activity {
         pageView.setPadding(32, 16, 32, 16);
 
         bar.addView(pageView);
+        headerButton = new Button(this);
+        headerButton.setTextSize(22);
+        headerButton.setOnClickListener(v -> {
+            headerHidden = !headerHidden;
+            prefs.edit().putBoolean("header_hidden", headerHidden).apply();
+            applyHeader();
+        });
+        bar.addView(headerButton);
+        // previous / next page of the pdf, as an alternative to the swipe
+        for (int d : new int[]{-1, 1}) {
+            Button pb = new Button(this);
+            pb.setText(d < 0 ? "◀" : "▶");
+            pb.setTextSize(22);
+            pb.setMinWidth(0);
+            pb.setMinimumWidth(0);
+            pb.setOnClickListener(v -> turn(d));
+            bar.addView(pb);
+        }
         // The mp3 buttons go in a row of their own, under the bar, and wrap when there are many
         mp3Row = new FlowLayout(this);
         mp3Row.setPadding(32, 0, 32, 0);
@@ -255,6 +278,8 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("songbook", MODE_PRIVATE);
         lyricsMode = prefs.getBoolean("lyrics_view", false);
+        headerHidden = prefs.getBoolean("header_hidden", false);
+        applyHeader();
         drumPanel = new LinearLayout(this);
         drumPanel.setOrientation(LinearLayout.HORIZONTAL);
         drumPanel.setGravity(Gravity.CENTER_VERTICAL);
@@ -477,6 +502,7 @@ public class MainActivity extends Activity {
         root.addView(scrollView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        applyHeader(); // the action bar exists once the content is set
 
         setlistPdfs = getIntent().getStringArrayExtra(EXTRA_PDFS);
         setlistTitles = getIntent().getStringArrayExtra(EXTRA_TITLES);
@@ -492,6 +518,17 @@ public class MainActivity extends Activity {
             String path = getIntent().getStringExtra(EXTRA_PDF);
             if (path != null && Storage.ensureAccess(this)) openPdf(new File(path));
         }
+    }
+
+    /** Hides or shows the header (title, author, mp3 buttons); the button that toggles it stays in the bar. */
+    private void applyHeader() {
+        android.app.ActionBar ab = getActionBar();
+        if (ab != null) {
+            if (headerHidden) ab.hide(); else ab.show();
+        }
+        mp3Row.setVisibility(headerHidden ? View.GONE : View.VISIBLE);
+        headerButton.setText(headerHidden ? "▼" : "▲");
+        if (renderer != null) showPage(); // the title and the author are part of the pdf page
     }
 
     /** Setlist mode: shows song i of the setlist, from its first page. */
@@ -1054,6 +1091,7 @@ public class MainActivity extends Activity {
                 Bitmap.Config.ARGB_8888);
         bmp.eraseColor(Color.WHITE);
         p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+        final float pageHpt = p.getHeight();
         p.close();
 
         // the active bar, circled, when it is on this page
@@ -1108,6 +1146,20 @@ public class MainActivity extends Activity {
             canvas.drawCircle(cells.dotX[highlight - 1] * k, cells.dotY[highlight - 1] * k, r * 1.5f, paint);
         }
 
+        if (headerHidden && page == 0) {
+            // The title and the author are drawn in the first page of the chart (pt, on a 792 pt page):
+            // the top is cut off down to the "88 BPM" box, and the rest of the banner (right of the box) is whitened.
+            int cut = Math.round(bmp.getHeight() * HEADER_CUT_PT / pageHpt);
+            int bannerEnd = Math.round(bmp.getHeight() * HEADER_END_PT / pageHpt);
+            Canvas c = new Canvas(bmp);
+            Paint white = new Paint();
+            white.setColor(Color.WHITE);
+            c.drawRect(bmp.getWidth() * 0.18f, cut, bmp.getWidth(), bannerEnd, white);
+            Bitmap cropped = Bitmap.createBitmap(bmp, 0, cut, bmp.getWidth(), bmp.getHeight() - cut);
+            bmp.recycle();
+            bmp = cropped;
+            scrollTo = Math.max(0, scrollTo - cut);
+        }
         imageView.setImageBitmap(bmp);
         if (shownBitmap != null && shownBitmap != bmp) shownBitmap.recycle(); // a zoomed page is big: do not keep the old one
         shownBitmap = bmp;
