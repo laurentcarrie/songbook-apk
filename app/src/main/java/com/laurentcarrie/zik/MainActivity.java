@@ -1194,7 +1194,11 @@ public class MainActivity extends Activity {
     private void turn(int delta) {
         if (renderer == null) return;
         int n = page + delta;
-        if (n < 0 || n >= renderer.getPageCount()) return;
+        if (n >= renderer.getPageCount()) { // past the last page of a song of a list: on to the next song
+            if (delta > 0) turnSong(1);
+            return;
+        }
+        if (n < 0) return;
         page = n;
         zoom = 1f;
         showPage();
