@@ -110,6 +110,8 @@ public class MainActivity extends Activity {
     private boolean multiTouch;                                // a pinch is going on: no swipe turns the page
     private Integer pendingScrollX, pendingScrollY;            // where to scroll after a zoom, so the point under the fingers stays there
     private Bitmap shownBitmap;
+    private java.util.Map<Integer, java.util.List<PdfLinks.Link>> links = new java.util.HashMap<>(); // of the PDF shown
+    private int shownCut, shownFullHeight;                     // of the page picture: what is cut off its top, its height before
     private ImageView imageView;
     private TextView pageView;
 
@@ -228,6 +230,12 @@ public class MainActivity extends Activity {
             }
         });
         tapDetector = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            // confirmed: the first tap of a double tap (zoom) does not follow a link
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                followLink(e.getX(), e.getY());
+                return true;
+            }
+
             @Override public boolean onDoubleTap(MotionEvent e) {
                 zoomTo(zoom > 1.05f ? 1f : Math.min(2f, MAX_ZOOM), e.getX(), e.getY());
                 return true;
@@ -926,6 +934,7 @@ public class MainActivity extends Activity {
             closePdf();
             pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
             renderer = new PdfRenderer(pfd);
+            links = PdfLinks.read(file);
             page = 0;
             zoom = 1f;
             loadCells(file);
@@ -1146,6 +1155,8 @@ public class MainActivity extends Activity {
             canvas.drawCircle(cells.dotX[highlight - 1] * k, cells.dotY[highlight - 1] * k, r * 1.5f, paint);
         }
 
+        shownFullHeight = bmp.getHeight();
+        shownCut = 0;
         if (headerHidden && page == 0) {
             // The title and the author are drawn in the first page of the chart (pt, on a 792 pt page):
             // the top is cut off down to the "88 BPM" box, and the rest of the banner (right of the box) is whitened.
@@ -1158,6 +1169,7 @@ public class MainActivity extends Activity {
             Bitmap cropped = Bitmap.createBitmap(bmp, 0, cut, bmp.getWidth(), bmp.getHeight() - cut);
             bmp.recycle();
             bmp = cropped;
+            shownCut = cut;
             scrollTo = Math.max(0, scrollTo - cut);
         }
         imageView.setImageBitmap(bmp);
@@ -1189,6 +1201,24 @@ public class MainActivity extends Activity {
         pendingScrollX = (int) (contentX * ratio - fx);
         pendingScrollY = (int) (contentY * ratio - fy);
         showPage();
+    }
+
+    /** Goes to the page of the link under this point of the screen (a table of contents line), if there is one. */
+    private void followLink(float fx, float fy) {
+        java.util.List<PdfLinks.Link> onPage = links.get(page);
+        if (renderer == null || shownBitmap == null || onPage == null) return;
+        float x = (fx + hScroll.getScrollX() - imageView.getLeft()) / shownBitmap.getWidth();
+        float y = (fy + scrollView.getScrollY() + shownCut) / shownFullHeight;
+        float slack = 6 * getResources().getDisplayMetrics().density / shownFullHeight; // a finger is not precise
+        for (PdfLinks.Link link : onPage) {
+            if (x >= link.left && x <= link.right && y >= link.top - slack && y <= link.bottom + slack
+                    && link.target != page && link.target < renderer.getPageCount()) {
+                page = link.target;
+                zoom = 1f;
+                showPage();
+                return;
+            }
+        }
     }
 
     private void turn(int delta) {
